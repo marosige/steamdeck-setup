@@ -4,6 +4,10 @@
 Steam must NOT be running while this writes shortcuts.vdf, or it will overwrite it.
 Usage: add_shortcut.py --name NAME --exe EXE [--args ARGS] [--startdir DIR]
        add_shortcut.py --has NAME       (exit 0 if a shortcut with that name exists)
+       add_shortcut.py --controller NAME [--force]
+           give the shortcut Steam's "Gamepad with Mouse Trackpad" layout (normal controller
+           + trackpads act as a mouse) as its default Steam Input layout; an existing layout
+           is kept unless --force
 Idempotent: an existing shortcut with the same name is left alone.
 """
 import argparse, glob, os, shutil, struct, sys, time, zlib
@@ -58,14 +62,42 @@ def names(root):
     sc = root.get("shortcuts", {})
     return [str(v.get("AppName", v.get("appname", ""))) for v in sc.values() if isinstance(v, dict)]
 
+TEMPLATE = os.path.join(STEAM, "controller_base", "templates", "controller_neptune_gamepad+mouse.vdf")
+
+def set_controller_layout(name, force):
+    """Install the Deck 'Gamepad with Mouse Trackpad' template for the named shortcut."""
+    if not os.path.exists(TEMPLATE):
+        print(f"! template not found: {TEMPLATE}", file=sys.stderr); return 2
+    found = False
+    for f in shortcut_files():
+        sc = load(f).get("shortcuts", {})
+        for v in sc.values():
+            if isinstance(v, dict) and str(v.get("AppName", v.get("appname", ""))) == name:
+                found = True
+                appid = int(v.get("appid", v.get("Appid", 0))) & 0xFFFFFFFF
+                user = f.split(os.sep)[-3]
+                d = os.path.join(STEAM, "steamapps", "common", "Steam Controller Configs", user, "config", str(appid))
+                dst = os.path.join(d, "controller_neptune.vdf")
+                if os.path.exists(dst) and not force:
+                    print(f"= {name}: controller layout already set ({dst})"); continue
+                os.makedirs(d, exist_ok=True)
+                shutil.copyfile(TEMPLATE, dst)
+                print(f"+ {name}: controller layout set ({dst})")
+    if not found:
+        print(f"! no shortcut named {name}", file=sys.stderr); return 1
+    return 0
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--name"); p.add_argument("--exe"); p.add_argument("--args", default="")
     p.add_argument("--startdir", default=""); p.add_argument("--has")
+    p.add_argument("--controller"); p.add_argument("--force", action="store_true")
     a = p.parse_args()
     files = shortcut_files()
     if a.has:
         sys.exit(0 if any(a.has in names(load(f)) for f in files) else 1)
+    if a.controller:
+        sys.exit(set_controller_layout(a.controller, a.force))
     if not (a.name and a.exe):
         p.error("--name and --exe are required")
     if not files:

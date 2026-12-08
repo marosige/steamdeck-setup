@@ -9,6 +9,7 @@
 #   3. Installs CSS Loader themes (Clean Gameview, Round, Switch Like Home) with preset settings
 #   4. Installs CurseForge (Flatpak)
 #   5. Installs Battle.net (Proton prefix + Steam shortcut, via NonSteamLaunchers)
+#      Both get the "Gamepad with Mouse Trackpad" layout (WoW runs through Battle.net)
 #   6. Sets the battery charge limit
 set -euo pipefail
 
@@ -36,6 +37,7 @@ STORE_CDN="https://cdn.tzatzikiweeb.moe/file/steam-deck-homebrew/versions"
 THEME_API="https://api.deckthemes.com"
 FORCE="${FORCE:-0}"   # FORCE=1 reinstalls plugins/themes/Battle.net (theme settings are still kept)
 RESET_THEMES="${RESET_THEMES:-0}"   # RESET_THEMES=1 overwrites theme settings with the presets above
+RESET_CONTROLLER="${RESET_CONTROLLER:-0}"   # RESET_CONTROLLER=1 re-applies the gamepad + mouse trackpad layout
 CHANGED=0
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -246,6 +248,18 @@ main() {
       start_steam
     fi
   fi
+
+  # Controller layout: normal gamepad controls, but the trackpads always act as a mouse.
+  # WoW is launched from Battle.net inside the same Proton session, so the Battle.net
+  # layout covers it too. Steam must be closed, it rewrites these files while running.
+  log "Controller layout (gamepad + mouse trackpad)"
+  stop_steam
+  for app in "Battle.net" "CurseForge"; do
+    has_shortcut "$app" || continue
+    shortcut_tool --controller "$app" $([ "$RESET_CONTROLLER" = 1 ] && echo --force) \
+      || warn "Could not set the controller layout for $app"
+  done
+  start_steam
 
   # --- 6. Battery charge limit -----------------------------------------
   if [ "${CHARGE_LIMIT:-0}" -gt 0 ]; then
